@@ -1,0 +1,56 @@
+
+substitutions:
+  _REGION: "europe-west3"
+  _REPO: "containers"
+  _IMAGE: "stripe-loader"
+  _JOB_NAME: "stripe-loader-job"
+  _PROJECT_ID: "stripedatapython"
+  _BQ_LOCATION: "EU"
+
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/${_IMAGE}:$SHORT_SHA"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "push"
+      - "${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/${_IMAGE}:$SHORT_SHA"
+
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        set -euo pipefail
+
+        IMAGE="${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/${_IMAGE}:$SHORT_SHA"
+
+        echo "Verwende Image: ${IMAGE}"
+        if ! gcloud run jobs describe "${_JOB_NAME}" \
+              --region="${_REGION}" \
+              --project="${_PROJECT_ID}" >/dev/null 2>&1; then
+          echo "Job ${_JOB_NAME} existiert nicht – wird erstellt..."
+          gcloud run jobs create "${_JOB_NAME}" \
+            --image="${IMAGE}" \
+            --region="${_REGION}" \
+            --project="${_PROJECT_ID}" \
+            --service-account="stripe-runner@${_PROJECT_ID}.iam.gserviceaccount.com" \
+            --set-env-vars="GCP_PROJECT_ID=${_PROJECT_ID},BQ_LOCATION=${_BQ_LOCATION}" \
+            --set-secrets="STRIPE_API_KEY=STRIPE_API_KEY:latest"
+        else
+          echo "Job ${_JOB_NAME} existiert – wird aktualisiert..."
+          gcloud run jobs update "${_JOB_NAME}" \
+            --image="${IMAGE}" \
+            --region="${_REGION}" \
+            --project="${_PROJECT_ID}" \
+            --service-account="stripe-runner@${_PROJECT_ID}.iam.gserviceaccount.com" \
+            --set-env-vars="GCP_PROJECT_ID=${_PROJECT_ID},BQ_LOCATION=${_BQ_LOCATION}" \
+            --set-secrets="STRIPE_API_KEY=STRIPE_API_KEY:latest"
+        fi
+
+images:
+  - "${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/${_IMAGE}:$SHORT_SHA"
